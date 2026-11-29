@@ -8,6 +8,7 @@ import { OAuth2Client } from 'google-auth-library';
 import { sendOTP } from '../utils/mailer.js';
 import VerifyToken from '../middleware/index.js';
 import Notification from '../modal/notification.js';
+import History from '../modal/history.js';
 import { sendPushNotification } from './notificationService.js';
 
 const router = express.Router();
@@ -587,6 +588,64 @@ router.post('/test-notification', async (req, res) => {
         return res.status(500).json({
             success: false,
             message: err.message
+        });
+    }
+});
+
+// ─── Delete Account ───────────────────────────────────────────────────────────
+
+/**
+ * Route: DELETE /api/users/delete-account
+ * Purpose: Permanently delete the authenticated user's account (local or Google)
+ *          along with their notifications and query history.
+ */
+router.delete('/delete-account', VerifyToken, async (req, res) => {
+    try {
+        const userId = req.user._id || req.user.id;
+        if (!userId) {
+            return res.status(401).json({
+                success: false,
+                message: 'Invalid user token'
+            });
+        }
+
+        if (req.user.role === 'admin') {
+            return res.status(403).json({
+                success: false,
+                message: 'Admin accounts cannot be deleted through user account deletion'
+            });
+        }
+
+        const user = await User.findById(userId).select('_id email');
+        if (!user) {
+            return res.status(404).json({
+                success: false,
+                message: 'User not found'
+            });
+        }
+
+        // Remove dependent user records before deleting the user account
+        const [notificationCleanup, historyCleanup] = await Promise.all([
+            Notification.deleteMany({ userId: user._id }),
+            History.deleteMany({ username: user.email })
+        ]);
+
+        await User.findByIdAndDelete(user._id);
+
+        return res.status(200).json({
+            success: true,
+            message: 'Account and associated data deleted successfully',
+            deletedData: {
+                notificationsDeleted: notificationCleanup.deletedCount ?? 0,
+                historyDeleted: historyCleanup.deletedCount ?? 0
+            }
+        });
+    } catch (err) {
+        console.error('Delete account route error:', err);
+        return res.status(500).json({
+            success: false,
+            message: 'Failed to delete account',
+            error: err.message
         });
     }
 });
