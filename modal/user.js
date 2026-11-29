@@ -9,7 +9,8 @@ const userSchema = new Schema({
     },
     lastName: {
         type: String,
-        required: true
+        required: false,
+        default: ''
     },
     email: {
         type: String,
@@ -18,7 +19,18 @@ const userSchema = new Schema({
     },
     password: {
         type: String,
-        required: true
+        required: false,
+        default: undefined
+    },
+    googleId: {
+        type: String,
+        default: undefined,
+        sparse: true
+    },
+    authProvider: {
+        type: String,
+        enum: ['local', 'google'],
+        default: 'local'
     },
     profileImage: {
         type: String,
@@ -42,6 +54,10 @@ const userSchema = new Schema({
     isVerified: {
         type: Boolean,
         default: false
+    },
+    fcmToken: {
+        type: String,
+        default: null
     }
 
 },

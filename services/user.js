@@ -4,13 +4,19 @@ import Admin from '../modal/admin.js';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import Joi from 'joi';
+import { OAuth2Client } from 'google-auth-library';
 import { sendOTP } from '../utils/mailer.js';
+import VerifyToken from '../middleware/index.js';
+import Notification from '../modal/notification.js';
+import { sendPushNotification } from './notificationService.js';
 
 const router = express.Router();
 
 const JWT_SECRET = process.env.JWT_SECRET || 'MS_SECRET';
 const SuperAdminEmail = process.env.SUPER_ADMIN_EMAIL?.trim() ?? '';
 const SuperAdminPassword = process.env.SUPER_ADMIN_PASSWORD?.trim() ?? '';
+const GoogleClientId = process.env.GOOGLE_CLIENT_ID?.trim() ?? '';
+const googleClient = GoogleClientId ? new OAuth2Client(GoogleClientId) : null;
 
 function isSuperAdminLogin(email, password) {
     if (!SuperAdminEmail || !SuperAdminPassword) return false;
@@ -65,6 +71,10 @@ const loginSchema = Joi.object({
     password: Joi.string().required(),
 });
 
+const googleLoginSchema = Joi.object({
+    idToken: Joi.string().trim().required(),
+});
+
 
 // ─── Signup ───────────────────────────────────────────────────────────────────
 
@@ -116,6 +126,13 @@ router.post('/login', async (req, res) => {
         }
 
         if (user) {
+            if (!user.password) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'This account uses Google Sign-In. Please continue with Google or reset your password.'
+                });
+            }
+
             const isPasswordValid = await bcrypt.compare(password, user.password);
             if (!isPasswordValid) {
                 return res.status(401).json({ success: false, message: 'Invalid password' });
@@ -181,6 +198,107 @@ router.post('/login', async (req, res) => {
 
     } catch (err) {
         return res.status(400).json({ success: false, message: err.message });
+    }
+});
+
+// ─── Google Login ─────────────────────────────────────────────────────────────
+
+router.post('/google-login', async (req, res) => {
+    try {
+        const { idToken } = await googleLoginSchema.validateAsync(req.body);
+
+        if (!googleClient || !GoogleClientId) {
+            return res.status(500).json({
+                success: false,
+                message: 'Google Sign-In is not configured on the server'
+            });
+        }
+
+        let payload;
+        try {
+            const ticket = await googleClient.verifyIdToken({
+                idToken,
+                audience: GoogleClientId
+            });
+            payload = ticket.getPayload();
+        } catch (verifyError) {
+            console.error('Google token verification failed:', verifyError.message);
+            return res.status(401).json({
+                success: false,
+                message: 'Invalid or expired Google token'
+            });
+        }
+
+        if (!payload?.email || payload.email_verified === false) {
+            return res.status(401).json({
+                success: false,
+                message: 'Google account email is not verified'
+            });
+        }
+
+        const email = payload.email.trim().toLowerCase();
+        let user = await User.findOne({ $or: [{ googleId: payload.sub }, { email }] });
+
+        if (!user) {
+            const nameParts = (payload.name || '').trim().split(/\s+/).filter(Boolean);
+            const firstName = payload.given_name?.trim() || nameParts[0] || 'User';
+            const lastName = payload.family_name?.trim() || nameParts.slice(1).join(' ') || '';
+
+            user = new User({
+                firstName,
+                lastName,
+                email,
+                profileImage: payload.picture || undefined,
+                googleId: payload.sub,
+                authProvider: 'google',
+                isVerified: true
+            });
+            await user.save();
+        } else {
+            if (!user.googleId) {
+                user.googleId = payload.sub;
+            }
+            if (!user.isVerified) {
+                user.isVerified = true;
+            }
+            if (!user.profileImage && payload.picture) {
+                user.profileImage = payload.picture;
+            }
+            if (user.isModified()) {
+                await user.save();
+            }
+        }
+
+        const token = jwt.sign(
+            { _id: user._id, email: user.email, sub: user.email, role: 'user' },
+            JWT_SECRET,
+            { expiresIn: '7d' }
+        );
+
+        return res.status(200).json({
+            success: true,
+            message: 'Login successful',
+            role: 'user',
+            user: {
+                _id: user._id,
+                firstName: user.firstName,
+                lastName: user.lastName,
+                email: user.email,
+                profileImage: user.profileImage,
+                role: 'user'
+            },
+            token
+        });
+    } catch (err) {
+        if (err?.isJoi) {
+            return res.status(400).json({ success: false, message: err.message });
+        }
+        console.error('Google login error:', err);
+        return res.status(500).json({
+            success: false,
+            message: 'Google login failed',
+            error: err.message
+        });
     }
 });
 
@@ -319,5 +437,158 @@ router.post('/resend-otp', async (req, res) => {
     }
 });
 
+// ─── FCM Token Management ───────────────────────────────────────────────────
+
+/**
+ * Route: POST /api/users/save-fcm-token
+ * Purpose: Save or update user's device FCM token
+ */
+router.post('/save-fcm-token', VerifyToken, async (req, res) => {
+    try {
+        const { fcmToken } = req.body;
+
+        if (!fcmToken || typeof fcmToken !== 'string' || !fcmToken.trim()) {
+            return res.status(400).json({
+                success: false,
+                message: 'Valid fcmToken is required'
+            });
+        }
+
+        const userId = req.user._id || req.user.id;
+        const user = await User.findByIdAndUpdate(
+            userId,
+            { fcmToken: fcmToken.trim() },
+            { new: true }
+        );
+
+        if (!user) {
+            return res.status(404).json({
+                success: false,
+                message: 'User not found'
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: 'FCM token saved successfully'
+        });
+    } catch (err) {
+        console.error('Error saving FCM token:', err);
+        return res.status(500).json({
+            success: false,
+            message: 'Failed to save FCM token',
+            error: err.message
+        });
+    }
+});
+
+/**
+ * Route: POST /api/users/remove-fcm-token
+ * Purpose: Clear FCM token on user logout
+ */
+router.post('/remove-fcm-token', VerifyToken, async (req, res) => {
+    try {
+        const userId = req.user._id || req.user.id;
+        await User.findByIdAndUpdate(userId, { fcmToken: null });
+
+        return res.status(200).json({
+            success: true,
+            message: 'FCM token removed successfully'
+        });
+    } catch (err) {
+        console.error('Error removing FCM token:', err);
+        return res.status(500).json({
+            success: false,
+            message: 'Failed to remove FCM token',
+            error: err.message
+        });
+    }
+});
+
+/**
+ * Route: POST /api/users/test-notification
+ * Purpose: Send a test notification to verify FCM setup
+ * Can be tested with explicit fcmToken or via Auth header
+ */
+router.post('/test-notification', async (req, res) => {
+    try {
+        let targetToken = req.body.fcmToken;
+        let authUserId = null;
+
+        if (req.headers.authorization) {
+            try {
+                const token = req.headers.authorization.split(' ')[1];
+                const decoded = jwt.verify(token, JWT_SECRET);
+                authUserId = decoded._id || decoded.id || null;
+
+                if (!targetToken && authUserId) {
+                    const user = await User.findById(authUserId);
+                    targetToken = user?.fcmToken;
+                }
+            } catch {
+                // Ignore auth error, will fall through to check targetToken
+            }
+        }
+
+        if (!targetToken) {
+            return res.status(400).json({
+                success: false,
+                message: 'fcmToken is required in body or user must have saved token'
+            });
+        }
+
+        const title = req.body.title || 'Gradient App Test';
+        const body = req.body.body || 'FCM Push Notification is working perfectly! 🚀';
+        const data = req.body.data && typeof req.body.data === 'object'
+            ? req.body.data
+            : { type: 'test', timestamp: new Date().toISOString() };
+        const notificationType = typeof data.type === 'string' && data.type.trim()
+            ? data.type.trim()
+            : 'test';
+
+        const result = await sendPushNotification({
+            token: targetToken,
+            title,
+            body,
+            data
+        });
+
+        if (result.success) {
+            let savedNotification = null;
+            const userIdToSave = authUserId || (await User.findOne({ fcmToken: targetToken }).select('_id'))?._id;
+
+            if (userIdToSave) {
+                savedNotification = await Notification.create({
+                    userId: userIdToSave,
+                    title: String(title).trim(),
+                    body: String(body).trim(),
+                    type: notificationType,
+                    data,
+                    isRead: false
+                });
+            }
+
+            return res.status(200).json({
+                success: true,
+                message: 'Notification sent successfully!',
+                result,
+                savedNotification
+            });
+        } else {
+            return res.status(500).json({
+                success: false,
+                message: 'Failed to send notification via Firebase',
+                error: result.error,
+                details: result
+            });
+        }
+    } catch (err) {
+        console.error('Test notification route error:', err);
+        return res.status(500).json({
+            success: false,
+            message: err.message
+        });
+    }
+});
 
 export default router;

@@ -4,6 +4,8 @@ import bcrypt from 'bcrypt';
 import Joi from 'joi';
 import User from '../modal/user.js';
 import History from '../modal/history.js';
+import Notification from '../modal/notification.js';
+import { sendMulticastNotification } from './notificationService.js';
 
 const router = express.Router();
 
@@ -182,6 +184,89 @@ router.get('/list-history', async (req, res) => {
         res.status(500).json({
             success: false,
             message: 'Failed to fetch history'
+        });
+    }
+});
+
+// ================= BROADCAST PUSH NOTIFICATION =================
+/**
+ * Route: POST /api/admin/broadcast-notification
+ * Purpose: Send push notification to all users with active FCM tokens
+ */
+router.post('/broadcast-notification', async (req, res) => {
+    try {
+        const { title, body, data } = req.body;
+
+        if (!title || !body) {
+            return res.status(400).json({
+                success: false,
+                message: 'Both title and body are required'
+            });
+        }
+
+        const payloadData = data && typeof data === 'object'
+            ? data
+            : { type: 'broadcast', timestamp: new Date().toISOString() };
+        const notificationType = typeof payloadData.type === 'string' && payloadData.type.trim()
+            ? payloadData.type.trim()
+            : 'broadcast';
+
+        // Fetch all users so notifications are stored in DB for every user's inbox
+        const users = await User.find({}).select('_id fcmToken');
+
+        if (users.length === 0) {
+            return res.status(200).json({
+                success: true,
+                message: 'No registered users found',
+                recipientCount: 0,
+                savedCount: 0
+            });
+        }
+
+        const notificationDocs = users.map(u => ({
+            userId: u._id,
+            title: String(title).trim(),
+            body: String(body).trim(),
+            type: notificationType,
+            data: payloadData,
+            isRead: false
+        }));
+
+        await Notification.insertMany(notificationDocs);
+
+        const tokens = users
+            .map(u => u.fcmToken)
+            .filter(t => typeof t === 'string' && t.trim() !== '');
+
+        if (tokens.length === 0) {
+            return res.status(200).json({
+                success: true,
+                message: `Notification saved for ${users.length} user(s); no active FCM tokens found for push delivery`,
+                recipientCount: 0,
+                savedCount: users.length
+            });
+        }
+
+        const result = await sendMulticastNotification({
+            tokens,
+            title,
+            body,
+            data: payloadData
+        });
+
+        return res.status(200).json({
+            success: true,
+            message: `Broadcast notification sent to ${tokens.length} device(s)`,
+            recipientCount: tokens.length,
+            savedCount: users.length,
+            result
+        });
+    } catch (error) {
+        console.error('Error broadcasting notification:', error);
+        return res.status(500).json({
+            success: false,
+            message: 'Failed to broadcast notification',
+            error: error.message
         });
     }
 });

@@ -9,6 +9,7 @@ import historyRouter from '../controller/history.js';
 import mathsRouter from '../controller/maths.js';
 import economicsRouter from '../controller/economics.js';
 import Admin from '../controller/admin.js'
+import notificationsRouter from '../controller/notifications.js';
 
 const router = express.Router()
 
@@ -22,5 +23,6 @@ router.use('/chat-search-history', historyRouter)
 router.use('/maths_numerical', mathsRouter)
 router.use('/economics', economicsRouter)
 router.use('/admin' , Admin)
+router.use('/notifications', notificationsRouter);
 
 export default router;
