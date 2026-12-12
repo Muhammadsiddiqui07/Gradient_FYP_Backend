@@ -10,6 +10,12 @@ import mathsRouter from '../controller/maths.js';
 import economicsRouter from '../controller/economics.js';
 import Admin from '../controller/admin.js'
 import notificationsRouter from '../controller/notifications.js';
+import adminQuizzesRouter from './adminQuizzes.js';
+import quizzesRouter from './quizzes.js';
+import quizAttemptsRouter from './quizAttempts.js';
+import adminAnalyticsRouter from './adminAnalytics.js';
+import issuesRouter from './issues.js';
+import adminIssuesRouter from './adminIssues.js';
 
 const router = express.Router()
 
@@ -23,6 +29,12 @@ router.use('/chat-search-history', historyRouter)
 router.use('/maths_numerical', mathsRouter)
 router.use('/economics', economicsRouter)
 router.use('/admin' , Admin)
+router.use('/admin/quizzes', adminQuizzesRouter)
+router.use('/admin/analytics', adminAnalyticsRouter)
+router.use('/admin/issues', adminIssuesRouter)
+router.use('/quizzes', quizzesRouter)
+router.use('/quiz-attempts', quizAttemptsRouter)
+router.use('/issues', issuesRouter)
 router.use('/notifications', notificationsRouter);
 
 export default router;

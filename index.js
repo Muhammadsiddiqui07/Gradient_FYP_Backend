@@ -6,6 +6,8 @@ import mongoose, { connectDB } from './db/index.js'
 import chalk from 'chalk';
 
 const app = express()
+app.use(express.json())
+app.use(express.urlencoded({ extended: true }))
 const port = process.env.PORT || 4000;
 
 if (!process.env.SUPER_ADMIN_EMAIL?.trim() || !process.env.SUPER_ADMIN_PASSWORD?.trim()) {
@@ -16,7 +18,6 @@ if (!process.env.SUPER_ADMIN_EMAIL?.trim() || !process.env.SUPER_ADMIN_PASSWORD?
     );
 }
 
-app.use(express.json())
 app.use(cors())
 app.use((req, res, next) => {
     console.log(chalk.cyan(`[${new Date().toLocaleTimeString()}] ${req.method} ${req.url}`));
