@@ -1,7 +1,11 @@
 import Quiz from '../modal/quiz.js';
+import pythonApi from './pythonApi.js';
 
-export async function listPublishedQuizzes(filters) {
-    const query = { status: 'published' };
+export async function listPublishedQuizzes(filters, studentId) {
+    const query = {
+        status: 'published',
+        $or: [{ ownerId: null }, { ownerId: studentId }]
+    };
 
     if (filters.subject) query.subject = filters.subject;
     if (filters.search) {
@@ -27,9 +31,42 @@ export async function listPublishedQuizzes(filters) {
     };
 }
 
-export async function getPublishedQuiz(quizId) {
+export async function getPublishedQuiz(quizId, studentId) {
     return Quiz.findOne({
         _id: quizId,
-        status: 'published'
+        status: 'published',
+        $or: [{ ownerId: null }, { ownerId: studentId }]
     }).lean();
+}
+
+export async function generateQuizForStudent(request, studentId, token) {
+    const response = await pythonApi.post(
+        '/api/quiz/generate',
+        {
+            subject: request.subject,
+            topic: request.topic,
+            question_count: request.questionCount,
+            difficulty: request.difficulty
+        },
+        {
+            headers: {
+                Authorization: `Bearer ${token}`
+            }
+        }
+    );
+
+    const subject = request.subject || 'General';
+    const topic = request.topic || 'General';
+    const quizName = [request.subject, request.topic].filter(Boolean).join(' - ') || 'General';
+
+    return Quiz.create({
+        title: `AI ${quizName} Quiz`.slice(0, 160),
+        description: 'AI-generated practice quiz.',
+        instructions: 'Select one answer for each question.',
+        subject,
+        topic,
+        status: 'published',
+        ownerId: studentId,
+        questions: response.data.questions
+    });
 }

@@ -111,6 +111,11 @@ const quizSchema = new Schema({
         ref: 'Admin',
         default: null
     },
+    ownerId: {
+        type: Schema.Types.ObjectId,
+        ref: 'Users',
+        default: null
+    },
     updatedBy: {
         type: Schema.Types.ObjectId,
         ref: 'Admin',

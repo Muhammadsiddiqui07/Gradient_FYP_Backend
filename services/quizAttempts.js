@@ -5,7 +5,8 @@ import QuizServiceError from './quizServiceError.js';
 export async function submitQuizAttempt(quizId, answers, studentId) {
     const quiz = await Quiz.findOne({
         _id: quizId,
-        status: 'published'
+        status: 'published',
+        $or: [{ ownerId: null }, { ownerId: studentId }]
     }).lean();
 
     if (!quiz) {

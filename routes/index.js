@@ -8,6 +8,8 @@ import historySourcesRouter from '../controller/history_sources.js';
 import historyRouter from '../controller/history.js';
 import mathsRouter from '../controller/maths.js';
 import economicsRouter from '../controller/economics.js';
+import assessmentsRouter from '../controller/assessments.js';
+import ocrRouter from '../controller/ocr.js';
 import Admin from '../controller/admin.js'
 import notificationsRouter from '../controller/notifications.js';
 import adminQuizzesRouter from './adminQuizzes.js';
@@ -28,6 +30,8 @@ router.use('/history-sources', historySourcesRouter)
 router.use('/chat-search-history', historyRouter)
 router.use('/maths_numerical', mathsRouter)
 router.use('/economics', economicsRouter)
+router.use('/assessments', assessmentsRouter)
+router.use('/ocr', ocrRouter)
 router.use('/admin' , Admin)
 router.use('/admin/quizzes', adminQuizzesRouter)
 router.use('/admin/analytics', adminAnalyticsRouter)
