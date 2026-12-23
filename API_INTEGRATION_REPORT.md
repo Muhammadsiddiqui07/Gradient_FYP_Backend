@@ -60,6 +60,50 @@ Authorization: Bearer <JWT>
 Content-Type: application/json
 ```
 
+## Upload and browse admin past papers
+
+Admins can upload a PDF or JPEG, PNG, WebP, or GIF image. Files are stored in
+MongoDB GridFS (bucket `pastPapers`); paper metadata is stored with each file.
+Uploads are limited to 10 MB.
+
+### Admin upload
+
+```http
+POST http://localhost:4000/api/admin/papers
+Authorization: Bearer <admin JWT>
+Content-Type: multipart/form-data
+```
+
+Multipart fields:
+
+| Field | Type | Required |
+|---|---|---:|
+| `file` | PDF or image | Yes |
+| `subject` | Text | Yes |
+| `year` | Integer | Yes |
+| `session` | Text | Yes |
+| `title` | Text | No |
+| `paperCode` | Text | No |
+
+### Student listing and viewing
+
+```http
+GET http://localhost:4000/api/papers/uploads?subject=Biology&year=2024&session=May%20June
+Authorization: Bearer <student JWT>
+```
+
+All filters are optional. Results are paginated with `page` and `limit`
+(defaults: page 1, limit 20; maximum limit 100). Each result contains a
+`fileUrl`; open that URL with the same student JWT to display/download the file:
+
+```http
+GET http://localhost:4000/api/papers/uploads/<paperId>/file
+Authorization: Bearer <student JWT>
+```
+
+These upload routes share the `/api/papers` namespace. Existing paper browsing
+routes that proxy to the Python service remain available.
+
 ## 1. Generate a private AI quiz
 
 ### Request

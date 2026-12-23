@@ -18,12 +18,15 @@ import quizAttemptsRouter from './quizAttempts.js';
 import adminAnalyticsRouter from './adminAnalytics.js';
 import issuesRouter from './issues.js';
 import adminIssuesRouter from './adminIssues.js';
+import adminPapersRouter from './adminPapers.js';
+import pastPapersRouter from './pastPapers.js';
 
 const router = express.Router()
 
 router.use('/users', userRouter)
 router.use('/map', mapRouter)
 router.use('/ai', aiRouter)
+router.use('/papers/uploads', pastPapersRouter)
 router.use('/papers', papersRouter)
 router.use('/geography', geographyRouter)
 router.use('/history-sources', historySourcesRouter)
@@ -32,6 +35,7 @@ router.use('/maths_numerical', mathsRouter)
 router.use('/economics', economicsRouter)
 router.use('/assessments', assessmentsRouter)
 router.use('/ocr', ocrRouter)
+router.use('/admin/papers', adminPapersRouter)
 router.use('/admin' , Admin)
 router.use('/admin/quizzes', adminQuizzesRouter)
 router.use('/admin/analytics', adminAnalyticsRouter)
