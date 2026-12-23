@@ -4,7 +4,7 @@
     {
       "source": "/(.*)",
       "destination": "/api/index.js",
-      "git": { "deploymentEnabled": false }
     }
-  ]
+  ],
+  "git": { "deploymentEnabled": false }
 }
