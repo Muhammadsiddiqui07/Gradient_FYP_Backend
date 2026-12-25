@@ -25,6 +25,7 @@ export const maths_Numerical = async (query, marks, token) => {
     }
 };
 
+
 /**
  * Fetches all math concept keys from the Python backend.
  */
