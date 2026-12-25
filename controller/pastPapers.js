@@ -1,6 +1,7 @@
 import Joi from 'joi';
 import mongoose from 'mongoose';
 import {
+    getPastPaperById,
     getPastPaperFile,
     listPastPapers
 } from '../services/pastPapers.js';
@@ -28,6 +29,27 @@ export async function listPastPapersController(req, res) {
         return res.status(500).json({
             success: false,
             message: 'Failed to fetch uploaded past papers.'
+        });
+    }
+}
+
+export async function getStudentPastPaper(req, res) {
+    if (!mongoose.isValidObjectId(req.params.paperId)) {
+        return res.status(400).json({ success: false, message: 'Invalid paper ID.' });
+    }
+
+    try {
+        const paper = await getPastPaperById(req.params.paperId);
+        if (!paper) {
+            return res.status(404).json({ success: false, message: 'Past paper not found.' });
+        }
+
+        return res.status(200).json({ success: true, data: paper });
+    } catch (error) {
+        console.error('Error fetching past paper:', error);
+        return res.status(500).json({
+            success: false,
+            message: 'Failed to fetch past paper.'
         });
     }
 }

@@ -4,6 +4,19 @@ import mongoose from 'mongoose';
 import { v2 as cloudinary } from 'cloudinary';
 import PastPaper from '../modal/pastPaper.js';
 
+function formatPastPaper(paper) {
+    return {
+        _id: paper._id,
+        filename: paper.filename,
+        contentType: paper.contentType,
+        size: paper.size,
+        uploadedAt: paper.createdAt,
+        subject: paper.subject,
+        year: paper.year,
+        fileUrl: `/api/papers/uploads/${paper._id}/file`
+    };
+}
+
 function configureCloudinary() {
     const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
     const apiKey = process.env.CLOUDINARY_API_KEY?.trim();
@@ -95,17 +108,18 @@ export async function listPastPapers(filters) {
         total,
         page: filters.page,
         limit: filters.limit,
-        data: papers.map(paper => ({
-            _id: paper._id,
-            filename: paper.filename,
-            contentType: paper.contentType,
-            size: paper.size,
-            uploadedAt: paper.createdAt,
-            subject: paper.subject,
-            year: paper.year,
-            fileUrl: `/api/papers/uploads/${paper._id}/file`
-        }))
+        data: papers.map(formatPastPaper)
     };
+}
+
+export async function getPastPaperById(paperId) {
+    if (!mongoose.isValidObjectId(paperId)) return null;
+
+    const paper = await PastPaper.findById(paperId)
+        .select('_id filename contentType size createdAt subject year')
+        .lean();
+
+    return paper ? formatPastPaper(paper) : null;
 }
 
 export async function getPastPaperFile(paperId) {

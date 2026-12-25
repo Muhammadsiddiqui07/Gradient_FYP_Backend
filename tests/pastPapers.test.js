@@ -3,6 +3,7 @@ import { jest } from '@jest/globals';
 const uploadStream = jest.fn();
 const destroy = jest.fn();
 const create = jest.fn();
+const findById = jest.fn();
 
 jest.unstable_mockModule('cloudinary', () => ({
     v2: {
@@ -12,10 +13,39 @@ jest.unstable_mockModule('cloudinary', () => ({
 }));
 
 jest.unstable_mockModule('../modal/pastPaper.js', () => ({
-    default: { create }
+    default: { create, findById }
 }));
 
-const { savePastPaper } = await import('../services/pastPapers.js');
+const { getPastPaperById, savePastPaper } = await import('../services/pastPapers.js');
+
+describe('getPastPaperById', () => {
+    afterEach(() => {
+        jest.clearAllMocks();
+    });
+
+    test('returns paper metadata and its download URL', async () => {
+        const paper = {
+            _id: '507f1f77bcf86cd799439011',
+            filename: 'paper.pdf',
+            contentType: 'application/pdf',
+            size: 100,
+            createdAt: new Date('2025-01-01T00:00:00.000Z'),
+            subject: 'Math',
+            year: 2025
+        };
+        const lean = jest.fn().mockResolvedValue(paper);
+        const select = jest.fn().mockReturnValue({ lean });
+        findById.mockReturnValue({ select });
+        const { createdAt, ...paperMetadata } = paper;
+
+        await expect(getPastPaperById(paper._id)).resolves.toEqual({
+            ...paperMetadata,
+            uploadedAt: createdAt,
+            fileUrl: `/api/papers/uploads/${paper._id}/file`
+        });
+        expect(select).toHaveBeenCalledWith('_id filename contentType size createdAt subject year');
+    });
+});
 
 describe('savePastPaper', () => {
     beforeEach(() => {
