@@ -3,13 +3,13 @@ import VerifyToken from '../middleware/index.js';
 import requireRole from '../middleware/requireRole.js';
 import {
     downloadStudentPastPaper,
-    listStudentPastPapers
+    listPastPapersController
 } from '../controller/pastPapers.js';
 
 const router = express.Router();
 
 router.use(VerifyToken, requireRole('user'));
-router.get('/', listStudentPastPapers);
+router.get('/', listPastPapersController);
 router.get('/:paperId/file', downloadStudentPastPaper);
 
 export default router;

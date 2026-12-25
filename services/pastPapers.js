@@ -1,88 +1,117 @@
+import { randomUUID } from 'node:crypto';
+import { extname } from 'node:path';
 import mongoose from 'mongoose';
+import { v2 as cloudinary } from 'cloudinary';
+import PastPaper from '../modal/pastPaper.js';
 
-const bucketName = 'pastPapers';
+function configureCloudinary() {
+    const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
+    const apiKey = process.env.CLOUDINARY_API_KEY?.trim();
+    const apiSecret = process.env.CLOUDINARY_API_SECRET?.trim();
 
-function getBucket() {
-    const database = mongoose.connection.db;
-    if (!database) {
-        throw new Error('MongoDB is not connected.');
+    if (!cloudName || !apiKey || !apiSecret) {
+        throw new Error(
+            'CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET must be configured.'
+        );
     }
-    return new mongoose.mongo.GridFSBucket(database, { bucketName });
+
+    cloudinary.config({ cloud_name: cloudName, api_key: apiKey, api_secret: apiSecret });
+}
+
+function uploadToCloudinary(file) {
+    configureCloudinary();
+
+    const extension = extname(file.originalname).toLowerCase() || '.pdf';
+    const publicId = `${randomUUID()}${extension}`;
+
+    return new Promise((resolve, reject) => {
+        const uploadStream = cloudinary.uploader.upload_stream({
+            resource_type: 'raw',
+            folder: 'past-papers',
+            public_id: publicId
+        }, (error, result) => {
+            if (error) return reject(error);
+            if (!result) return reject(new Error('Cloudinary returned no upload result.'));
+            return resolve(result);
+        });
+
+        uploadStream.end(file.buffer);
+    });
 }
 
 export async function savePastPaper(file, paper, adminId) {
-    const bucket = getBucket();
-    const uploadStream = bucket.openUploadStream(file.originalname, {
-        contentType: file.mimetype,
-        metadata: {
-            ...paper,
+    const uploadedFile = await uploadToCloudinary(file);
+
+    try {
+        const savedPaper = await PastPaper.create({
+            subject: paper.subject,
+            year: paper.year,
+            filename: file.originalname,
+            contentType: file.mimetype,
+            size: uploadedFile.bytes,
+            cloudinaryUrl: uploadedFile.secure_url,
+            cloudinaryPublicId: uploadedFile.public_id,
             uploadedBy: adminId
+        });
+
+        return {
+            _id: savedPaper._id,
+            filename: savedPaper.filename,
+            contentType: savedPaper.contentType,
+            size: savedPaper.size,
+            uploadedAt: savedPaper.createdAt,
+            subject: savedPaper.subject,
+            year: savedPaper.year
+        };
+    } catch (error) {
+        try {
+            await cloudinary.uploader.destroy(uploadedFile.public_id, {
+                resource_type: 'raw'
+            });
+        } catch (cleanupError) {
+            console.error('Failed to remove orphaned Cloudinary paper:', cleanupError);
         }
-    });
-
-    await new Promise((resolve, reject) => {
-        uploadStream.once('finish', resolve);
-        uploadStream.once('error', reject);
-        uploadStream.end(file.buffer);
-    });
-
-    const [storedFile] = await bucket.find({ _id: uploadStream.id }).limit(1).toArray();
-    return {
-        _id: storedFile._id,
-        filename: storedFile.filename,
-        contentType: storedFile.contentType,
-        length: storedFile.length,
-        uploadDate: storedFile.uploadDate,
-        ...paper
-    };
+        throw error;
+    }
 }
 
 export async function listPastPapers(filters) {
-    const bucket = getBucket();
     const query = {};
 
-    if (filters.subject) query['metadata.subject'] = filters.subject;
-    if (filters.year) query['metadata.year'] = filters.year;
-    if (filters.session) query['metadata.session'] = filters.session;
+    if (filters.subject) query.subject = filters.subject;
+    if (filters.year) query.year = filters.year;
 
     const skip = (filters.page - 1) * filters.limit;
-    const [files, total] = await Promise.all([
-        bucket.find(query)
-            .sort({ uploadDate: -1 })
+    const [papers, total] = await Promise.all([
+        PastPaper.find(query)
+            .sort({ createdAt: -1 })
             .skip(skip)
             .limit(filters.limit)
-            .toArray(),
-        mongoose.connection.db.collection(`${bucketName}.files`).countDocuments(query)
+            .lean(),
+        PastPaper.countDocuments(query)
     ]);
 
     return {
         total,
         page: filters.page,
         limit: filters.limit,
-        data: files.map(file => ({
-            _id: file._id,
-            filename: file.filename,
-            contentType: file.contentType,
-            size: file.length,
-            uploadedAt: file.uploadDate,
-            subject: file.metadata?.subject,
-            year: file.metadata?.year,
-            session: file.metadata?.session,
-            title: file.metadata?.title || '',
-            paperCode: file.metadata?.paperCode || '',
-            fileUrl: `/api/papers/uploads/${file._id}/file`
+        data: papers.map(paper => ({
+            _id: paper._id,
+            filename: paper.filename,
+            contentType: paper.contentType,
+            size: paper.size,
+            uploadedAt: paper.createdAt,
+            subject: paper.subject,
+            year: paper.year,
+            fileUrl: `/api/papers/uploads/${paper._id}/file`
         }))
     };
 }
 
 export async function getPastPaperFile(paperId) {
-    const bucket = getBucket();
-    const _id = new mongoose.Types.ObjectId(paperId);
-    const [file] = await bucket.find({ _id }).limit(1).toArray();
-    if (!file) return null;
+    if (!mongoose.isValidObjectId(paperId)) return null;
 
-    return {
-        file,
-        stream: bucket.openDownloadStream(_id)
-    };
+    return PastPaper.findById(paperId)
+        .select('cloudinaryUrl contentType')
+        .lean();
 }

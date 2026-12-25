@@ -1,6 +1,5 @@
 import Joi from 'joi';
 import mongoose from 'mongoose';
-import { pipeline } from 'node:stream/promises';
 import {
     getPastPaperFile,
     listPastPapers
@@ -9,12 +8,11 @@ import {
 const listQuerySchema = Joi.object({
     subject: Joi.string().trim().min(1).max(100),
     year: Joi.number().integer().min(1900).max(new Date().getFullYear()),
-    session: Joi.string().trim().min(1).max(80),
     page: Joi.number().integer().min(1).default(1),
     limit: Joi.number().integer().min(1).max(100).default(20)
 }).unknown(false);
 
-export async function listStudentPastPapers(req, res) {
+export async function listPastPapersController(req, res) {
     try {
         const filters = await listQuerySchema.validateAsync(req.query, {
             abortEarly: false,
@@ -45,19 +43,9 @@ export async function downloadStudentPastPaper(req, res) {
             return res.status(404).json({ success: false, message: 'Past paper not found.' });
         }
 
-        res.set({
-            'Content-Type': paper.file.contentType || 'application/octet-stream',
-            'Content-Length': paper.file.length,
-            'Content-Disposition': 'inline',
-            'X-Content-Type-Options': 'nosniff'
-        });
-        await pipeline(paper.stream, res);
-        return undefined;
+        return res.redirect(paper.cloudinaryUrl);
     } catch (error) {
-        if (res.headersSent) {
-            return undefined;
-        }
-        console.error('Error streaming uploaded past paper:', error);
+        console.error('Error redirecting to uploaded past paper:', error);
         return res.status(500).json({
             success: false,
             message: 'Failed to load past paper.'
